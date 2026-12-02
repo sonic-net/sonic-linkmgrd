@@ -924,6 +924,37 @@ link_manager::LinkManagerStateMachineBase::DefaultRoute MuxManagerTest::getDefau
     return mMuxManagerPtr->mPortMap.at(port)->getLinkManagerStateMachinePtr()->getDefaultRouteState();
 }
 
+bool MuxManagerTest::isLinkProberInitialized(const std::string &port)
+{
+    using StateMachine = link_manager::LinkManagerStateMachineBase;
+    return mMuxManagerPtr->mPortMap.at(port)->getLinkManagerStateMachinePtr()
+        ->mComponentInitState.test(StateMachine::LinkProberComponent);
+}
+
+TEST_F(MuxManagerTest, MissingIpv6LoopbacksDoNotBlockOtherPorts)
+{
+    std::vector<std::string> loopbackInterfaces = {"Loopback2|192.0.2.1/32", "Loopback3|192.0.2.2/32"};
+    processLoopback2InterfaceInfo(loopbackInterfaces);
+
+    updatePortCableType("Ethernet0", "active-active");
+    updatePortCableType("Ethernet4", "active-standby");
+    updatePortCableType("Ethernet8", "active-active");
+    std::vector<swss::KeyOpFieldsValuesTuple> activeStandby = {
+        {"Ethernet4", "SET", {{"server_ipv6", "2001:db8::4/128"}}},
+    };
+    std::vector<swss::KeyOpFieldsValuesTuple> activeActive = {
+        {"Ethernet0", "SET", {{"soc_ipv6", "2001:db8::2/128"}}},
+        {"Ethernet8", "SET", {{"soc_ipv4", "192.0.2.8/32"}}},
+    };
+    processServerIpAddress(activeStandby);
+    processSoCIpAddress(activeActive);
+
+    ASSERT_NO_THROW(pollIoService(50));
+    EXPECT_FALSE(isLinkProberInitialized("Ethernet4"));
+    EXPECT_FALSE(isLinkProberInitialized("Ethernet0"));
+    EXPECT_TRUE(isLinkProberInitialized("Ethernet8"));
+}
+
 TEST_F(MuxManagerTest, DefaultRouteUsesSelectedAddressFamily)
 {
     using DefaultRoute = link_manager::LinkManagerStateMachineBase::DefaultRoute;

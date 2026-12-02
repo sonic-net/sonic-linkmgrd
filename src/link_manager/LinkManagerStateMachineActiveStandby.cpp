@@ -396,6 +396,9 @@ void ActiveStandbyStateMachine::handleSwssBladeIpv4AddressUpdate(boost::asio::ip
 
             activateStateMachine();
         }
+        catch (const common::ConfigNotFoundException &ex) {
+            MUXLOGERROR(ex.what());
+        }
         catch (const std::bad_alloc &ex) {
             std::ostringstream errMsg;
             errMsg << "Failed allocate memory. Exception details: " << ex.what();
