@@ -159,12 +159,49 @@ TEST_F(LinkProberTest, InitializeSendBufferIpv6)
     EXPECT_TRUE(icmpHeader->code == 0);
     EXPECT_TRUE(icmpHeader->un.echo.id == htons(mFakeMuxPort.getMuxPortConfig().getServerId()));
     EXPECT_TRUE(icmpHeader->un.echo.sequence == htons(0xffff));
-    EXPECT_TRUE(icmpHeader->checksum != 0);
 
     EXPECT_TRUE(icmpPayload->cookie == htonl(link_prober::IcmpPayload::getSoftwareCookie()));
     EXPECT_TRUE(icmpPayload->version == htonl(link_prober::IcmpPayload::getVersion()));
     EXPECT_TRUE(tlvPtr->tlvhead.type == link_prober::TlvType::TLV_SENTINEL);
     EXPECT_TRUE(tlvPtr->tlvhead.length == 0);
+
+    const uint8_t *ipv6 = getTxBufferData() + sizeof(ether_header);
+    const uint8_t *icmp = ipv6 + sizeof(ip6_hdr);
+    const size_t initialSize = getTxPacketSize();
+    auto verifyChecksum = [&](const char *stage) {
+        SCOPED_TRACE(stage);
+        const size_t payloadLength = (ipv6[4] << 8) | ipv6[5];
+        ASSERT_EQ(sizeof(ether_header) + sizeof(ip6_hdr) + payloadLength, getTxPacketSize());
+
+        auto sumWords = [](const uint8_t *bytes, size_t length) {
+            uint32_t sum = 0;
+            for (size_t index = 0; index < length; ++index) {
+                sum += static_cast<uint32_t>(bytes[index]) << (index % 2 == 0 ? 8 : 0);
+            }
+            return sum;
+        };
+        uint32_t sum = sumWords(ipv6 + 8, 32) + payloadLength + IPPROTO_ICMPV6
+            + sumWords(icmp, payloadLength);
+        while (sum >> 16) {
+            sum = (sum & 0xffff) + (sum >> 16);
+        }
+        EXPECT_EQ(sum, 0xffffu);
+    };
+
+    verifyChecksum("initial packet");
+    handleUpdateSequenceNumber();
+    EXPECT_EQ(icmp[6] | icmp[7], 0);
+    verifyChecksum("sequence rollover");
+
+    initTxBufferTlvSendSwitch();
+    EXPECT_EQ(getTxPacketSize(), initialSize + sizeof(link_prober::TlvHead) + sizeof(link_prober::Command));
+    EXPECT_EQ(getTxBufferData()[initialSize - sizeof(link_prober::TlvHead)], link_prober::TlvType::TLV_COMMAND);
+    verifyChecksum("command TLV inserted");
+
+    initTxBufferSentinel();
+    EXPECT_EQ(getTxPacketSize(), initialSize);
+    EXPECT_EQ(getTxBufferData()[initialSize - sizeof(link_prober::TlvHead)], link_prober::TlvType::TLV_SENTINEL);
+    verifyChecksum("command TLV removed");
 }
 
 TEST_F(LinkProberTest, CalculateChecksum)
