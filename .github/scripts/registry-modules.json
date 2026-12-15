@@ -1,0 +1,17 @@
+{
+  "sonic-linkmgrd": {
+    "repository": "sonic-net/sonic-linkmgrd",
+    "branch": "master",
+    "workflow": ".github/workflows/bazel.yml",
+    "adapter": "reviewed",
+    "architectures": [
+      "amd64"
+    ],
+    "legacy_repository": "securely1g/sonic-linkmgrd",
+    "mode": "native",
+    "patches": [
+      "0001-module-version.patch"
+    ],
+    "overlay": []
+  }
+}
